@@ -1,0 +1,93 @@
+import numpy as np
+
+def generate_icosahedron(diameter_nm, output_file="au10nm_icosahedron.gro"):
+    # Constants for Gold (Au)
+    # Nearest neighbor distance in FCC gold is ~0.288 nm
+    d_au = 0.2884 
+    phi = (1 + np.sqrt(5)) / 2.0  # Golden ratio
+    
+    # Calculate number of shells for a 10nm diameter (5nm radius)
+    # Radius of shell k is roughly k * d_au
+    target_radius = diameter_nm / 2.0
+    num_shells = int(round(target_radius / d_au))
+    
+    # 12 unit vertices of an icosahedron
+    vertices = []
+    for i in [1, -1]:
+        for j in [phi, -phi]:
+            vertices.append(np.array([0, i, j]))
+            vertices.append(np.array([j, 0, i]))
+            vertices.append(np.array([i, j, 0]))
+    vertices = [v / np.linalg.norm(v) for v in vertices]
+
+    # Define the 20 faces (triplets of vertex indices)
+    # This is a simplified approach to generate the grid on faces
+    faces = []
+    for i in range(12):
+        for j in range(i + 1, 12):
+            for k in range(j + 1, 12):
+                # If all pairs are close (neighbors), it's a face
+                d_ij = np.linalg.norm(vertices[i] - vertices[j])
+                d_ik = np.linalg.norm(vertices[i] - vertices[k])
+                d_jk = np.linalg.norm(vertices[j] - vertices[k])
+                # In unit icosahedron, neighbor distance is ~1.05
+                if d_ij < 1.1 and d_ik < 1.1 and d_jk < 1.1:
+                    faces.append((i, j, k))
+
+    all_atoms = [] # List of (pos, resname)
+
+    # Shell 0 is a single atom at the center
+    all_atoms.append((np.array([0.0, 0.0, 0.0]), "AUC"))
+
+    for s in range(1, num_shells + 1):
+        shell_atoms = []
+        # Determine residue name based on shell depth
+        if s == num_shells:
+            resname = "AUL"   # Surface
+        elif s == num_shells - 1:
+            resname = "AUS"   # Middle
+        else:
+            resname = "AUC"   # Core
+
+        # Generate atoms on this shell
+        # In a Mackay icosahedron, shell 's' has atoms at vertices, 
+        # on edges (s-1 atoms per edge), and on faces ((s-1)(s-2)/2 per face)
+        
+        # We use barycentric coordinates to populate the triangular faces
+        unique_pos = set()
+        for f in faces:
+            v1, v2, v3 = vertices[f[0]], vertices[f[1]], vertices[f[2]]
+            for i in range(s + 1):
+                for j in range(s + 1 - i):
+                    k = s - i - j
+                    # Position on the face
+                    pos = (i * v1 + j * v2 + k * v3) * d_au
+                    # Rounding to avoid floating point duplicates
+                    pos_tuple = tuple(np.round(pos, 5))
+                    if pos_tuple not in unique_pos:
+                        unique_pos.add(pos_tuple)
+                        shell_atoms.append((pos, resname))
+        
+        all_atoms.extend(shell_atoms)
+
+    # Shift all atoms to be in a positive box
+    box_size = diameter_nm + 2.0
+    shift = box_size / 2.0
+    
+    # Write to .gro file
+    with open(output_file, 'w') as f:
+        f.write(f"10nm Gold Icosahedron, Shells: {num_shells}, Atoms: {len(all_atoms)}\n")
+        f.write(f"{len(all_atoms)}\n")
+        for i, (pos, res) in enumerate(all_atoms):
+            x, y, z = pos + shift
+            # Format: ResNum, ResName, AtomName, AtomNum, X, Y, Z
+            # atom name matches residue name as per your .gro file
+            f.write(f"{1:>5}{res:<5}{res:>5}{i+1:>5}{x:>8.3f}{y:>8.3f}{z:>8.3f}\n")
+        f.write(f"{box_size:>10.5f}{box_size:>10.5f}{box_size:>10.5f}\n")
+
+    print(f"Successfully generated {output_file}")
+    print(f"Total atoms: {len(all_atoms)}")
+    print(f"Final Diameter: ~{num_shells * d_au * 2:.2f} nm")
+
+if __name__ == "__main__":
+    generate_icosahedron(10.0)
