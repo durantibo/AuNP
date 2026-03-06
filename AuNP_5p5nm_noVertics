@@ -1,0 +1,81 @@
+import numpy as np
+
+def generate_truncated_icosahedron(diameter_nm=5.5, output_file="au5.5nm_truncated.gro"):
+    # Constants for Gold (Au)
+    d_au = 0.2884 
+    phi = (1 + np.sqrt(5)) / 2.0  # Golden ratio
+    
+    target_radius = diameter_nm / 2.0
+    num_shells = int(round(target_radius / d_au))
+    
+    # 12 unit vertices for base geometry
+    v_unit = []
+    for i in [1, -1]:
+        for j in [phi, -phi]:
+            v_unit.append(np.array([0, i, j]))
+            v_unit.append(np.array([j, 0, i]))
+            v_unit.append(np.array([i, j, 0]))
+    v_unit = [v / np.linalg.norm(v) for v in v_unit]
+
+    # Define the 20 faces
+    faces = []
+    for i in range(12):
+        for j in range(i + 1, 12):
+            for k in range(j + 1, 12):
+                if np.linalg.norm(v_unit[i] - v_unit[j]) < 1.1:
+                    if np.linalg.norm(v_unit[i] - v_unit[k]) < 1.1:
+                        if np.linalg.norm(v_unit[j] - v_unit[k]) < 1.1:
+                            faces.append((i, j, k))
+
+    all_atoms = [] 
+    # Add center atom
+    all_atoms.append((np.array([0.0, 0.0, 0.0]), "AUC"))
+
+    for s in range(1, num_shells + 1):
+        unique_pos = {}
+        for f in faces:
+            v1, v2, v3 = v_unit[f[0]], v_unit[f[1]], v_unit[f[2]]
+            for i in range(s + 1):
+                for j in range(s + 1 - i):
+                    k = s - i - j
+                    
+                    # Calculate position
+                    pos = (i * v1 + j * v2 + k * v3) * d_au
+                    pos_tuple = tuple(np.round(pos, 5))
+                    
+                    if pos_tuple not in unique_pos:
+                        if s < num_shells:
+                            # Internal core atoms
+                            unique_pos[pos_tuple] = "AUC"
+                        else:
+                            # Outermost shell naming logic
+                            zeros = [i, j, k].count(0)
+                            if zeros == 2:
+                                # REMOVE VERTICES: Skip adding atoms where 2 indices are 0
+                                continue 
+                            elif zeros == 1:
+                                res = "AUSL"  # Edges
+                            else:
+                                res = "AUS"   # Faces
+                            unique_pos[pos_tuple] = res
+        
+        for pos_t, res in unique_pos.items():
+            all_atoms.append((np.array(pos_t), res))
+
+    # Center the particle in a box
+    box_size = diameter_nm + 2.0
+    shift = box_size / 2.0
+    
+    with open(output_file, 'w') as f:
+        f.write(f"Truncated AuNP: Vertices Removed, Atoms: {len(all_atoms)}\n")
+        f.write(f"{len(all_atoms)}\n")
+        for i, (pos, res) in enumerate(all_atoms):
+            x, y, z = pos + shift
+            # Format: ResNum(5) ResName(5) AtomName(5) AtomNum(5) X(8.3) Y(8.3) Z(8.3)
+            f.write(f"{1:>5}{res:<5}{res:>5}{i+1:>5}{x:>8.3f}{y:>8.3f}{z:>8.3f}\n")
+        f.write(f"{box_size:>10.5f}{box_size:>10.5f}{box_size:>10.5f}\n")
+
+    print(f"File '{output_file}' generated. {len(all_atoms)} atoms (12 vertices removed).")
+
+if __name__ == "__main__":
+    generate_truncated_icosahedron(5.5)
